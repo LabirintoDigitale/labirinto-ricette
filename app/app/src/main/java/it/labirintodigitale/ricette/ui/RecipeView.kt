@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,35 @@ fun imageModel(repo: RecipeRepository, url: String): Any? {
     return if (url.startsWith("http")) url else null
 }
 
+/** Video of a pin: the file downloaded from Home Assistant, else the remote URL. */
+fun videoModel(repo: RecipeRepository, url: String): Any? {
+    if (url.isBlank()) return null
+    localImageName(url)?.let { name -> return repo.imageFile(name).takeIf { it.isFile } }
+    return if (url.startsWith("http")) url else null
+}
+
+/** Plays a video with the system player controls (local file or URL). */
+@Composable
+fun VideoPlayer(model: Any, modifier: Modifier = Modifier) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx ->
+            android.widget.VideoView(ctx).apply {
+                val controller = android.widget.MediaController(ctx)
+                controller.setAnchorView(this)
+                setMediaController(controller)
+                when (model) {
+                    is java.io.File -> setVideoPath(model.path)
+                    else -> setVideoURI(android.net.Uri.parse(model.toString()))
+                }
+                // mostra il primo fotogramma al posto di un riquadro nero
+                setOnPreparedListener { seekTo(1) }
+            }
+        },
+        onRelease = { it.stopPlayback() },
+        modifier = modifier,
+    )
+}
+
 /**
  * The recipe body: photo, times, ingredients (tappable to tick off), a button to send the
  * ones you still need to a shopping list, and numbered steps.
@@ -63,7 +93,10 @@ fun RecipeBody(recipe: Recipe, vm: MainViewModel, accent: Color, modifier: Modif
     val checked = remember { mutableStateMapOf<Int, Boolean>() }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val cover = imageModel(repo, recipe.image)
-        if (cover != null) {
+        val video = videoModel(repo, recipe.video)
+        if (video != null) {
+            VideoPlayer(video, Modifier.fillMaxWidth().height(460.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black))
+        } else if (cover != null) {
             AsyncImage(
                 model = cover,
                 contentDescription = recipe.title,

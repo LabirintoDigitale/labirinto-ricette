@@ -33,6 +33,10 @@ data class UiState(
     val update: AppInfo? = null,
     /** Download progress of the update: true while downloading. */
     val updating: Boolean = false,
+    /** Favorites screen shows the Pinterest tab. */
+    val pinterestTab: Boolean = false,
+    /** A shared link is being saved. */
+    val importing: Boolean = false,
 ) {
     val canEdit: Boolean get() = mode == Mode.ONLINE
 }
@@ -84,6 +88,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(favorites = favs, mode = Mode.ONLINE, lastSync = repo.lastSync(), offlineReason = null)
                 }
                 checkUpdate()
+                pendingShare?.let { importShared(it) }
             } catch (e: Exception) {
                 goOffline(e)
             } finally {
@@ -97,6 +102,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun consumeMessage() = _state.update { it.copy(message = null) }
+
+    // ---------- link condivisi (Pinterest, siti di ricette) ----------
+
+    private var pendingShare: String? = null
+
+    fun setPinterestTab(on: Boolean) = _state.update { it.copy(pinterestTab = on) }
+
+    /** Text shared from another app: saved as soon as Home Assistant is reachable. */
+    fun importShared(text: String) {
+        if (_state.value.mode != Mode.ONLINE) {
+            pendingShare = text // salvato dopo la connessione (refresh)
+            _state.update { it.copy(importing = true, pinterestTab = true) }
+            if (_state.value.mode == Mode.OFFLINE) {
+                _state.update { it.copy(importing = false, message = str(R.string.share_offline)) }
+                pendingShare = null
+            }
+            return
+        }
+        pendingShare = null
+        online(onBusy = { busy -> _state.update { it.copy(importing = busy) } }) {
+            val fav = repo.importFavorite(text)
+            reloadFavorites()
+            _state.update {
+                it.copy(
+                    pinterestTab = fav.isPinterest,
+                    message = getApplication<Application>().getString(R.string.share_saved, fav.title),
+                )
+            }
+        }
+    }
 
     // ---------- app update ----------
 
@@ -328,6 +363,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun goOffline(e: Exception) {
         _state.update { it.copy(mode = Mode.OFFLINE, offlineReason = describe(e)) }
+        if (pendingShare != null) {
+            pendingShare = null
+            _state.update { it.copy(importing = false, message = str(R.string.share_offline)) }
+        }
     }
 
     /** Wrap an exception as one carrying a user-facing message. */

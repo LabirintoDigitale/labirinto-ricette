@@ -100,6 +100,7 @@ const STYLE = `
   .dlg-body { flex: 1 1 auto; overflow-y: auto; padding: 0 20px 20px; }
   .loading { padding: 48px 0; text-align: center; color: var(--secondary-text-color); }
   .hero { display: block; width: calc(100% + 40px); margin: 0 -20px; max-height: 360px; object-fit: cover; }
+  .hero.video { max-height: 70vh; object-fit: contain; background: #000; }
   .desc { font-size: 15px; line-height: 1.5; margin: 16px 0 8px; white-space: pre-line; }
   .meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
   .meta .chip { padding: 4px 12px; gap: 6px; }
@@ -245,8 +246,9 @@ class LabirintoRicettePanel extends HTMLElement {
     const main = el("main");
     if (this._loadError) {
       main.append(el("div", { class: "box" }, el("div", { class: "msg err", textContent: "Errore: " + this._loadError })));
-    } else if (this._view === "search" || this._view === "favorites" || this._view === "news") {
-      const n = (this._favs || []).length;
+    } else if (["search", "favorites", "pinterest", "news"].includes(this._view)) {
+      const n = (this._favs || []).filter((f) => f.kind !== "pinterest").length;
+      const np = (this._favs || []).filter((f) => f.kind === "pinterest").length;
       const tab = (view, icon, text) => el("button", {
         class: "tab" + (this._view === view ? " on" : ""),
         onclick: () => { this._view = view; this._render(); },
@@ -254,9 +256,11 @@ class LabirintoRicettePanel extends HTMLElement {
       main.append(el("div", { class: "tabs" },
         tab("search", "mdi:fridge-outline", "Ingredienti"),
         tab("favorites", "mdi:heart", n ? `I miei preferiti (${n})` : "I miei preferiti"),
+        tab("pinterest", "mdi:pinterest", np ? `Pinterest (${np})` : "Pinterest"),
         this._newsAvailable ? tab("news", "mdi:newspaper-variant-outline", "News") : null));
       if (this._view === "search") this._renderSearch(main);
       else if (this._view === "favorites") this._renderFavorites(main);
+      else if (this._view === "pinterest") this._renderFavorites(main, true);
       else this._renderNews(main);
     } else {
       this._renderSettings(main);
@@ -392,8 +396,46 @@ class LabirintoRicettePanel extends HTMLElement {
     for (const it of items) this._list.append(this._item(it));
   }
 
-  _renderFavorites(main) {
-    const favs = this._favs || [];
+  /* Incolla un link di Pinterest (o di una ricetta): la salva nei preferiti */
+  _importBox() {
+    const input = el("input", { type: "url", placeholder: "Incolla il link del pin, es. https://pin.it/…", inputMode: "url" });
+    const msg = el("div", { class: "msg" });
+    const btn = el("button", { class: "btn" }, el("ha-icon", { icon: "mdi:download" }), " Salva");
+    const go = async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      btn.disabled = true;
+      msg.className = "msg";
+      msg.textContent = "Salvo il pin con foto e video…";
+      try {
+        const r = await this._hass.callWS({ type: `${DOMAIN}/favorites/import`, text });
+        await this._loadFavorites();
+        this._view = r.kind === "pinterest" ? "pinterest" : "favorites";
+        this._render();
+      } catch (err) {
+        msg.className = "msg err";
+        msg.textContent = "Non salvato: " + (err.message || err);
+        btn.disabled = false;
+      }
+    };
+    btn.addEventListener("click", go);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    return el("div", { class: "box" },
+      el("div", { class: "bar" }, input, btn),
+      el("p", { class: "hint", textContent:
+        "Dall'app Pinterest: Condividi → Copia link, poi incollalo qui (o condividi direttamente con l'app Labirinto Ricette). Vengono salvati foto, video, testo e, se il pin rimanda a un sito, la ricetta completa." }),
+      msg);
+  }
+
+  _renderFavorites(main, pinterest = false) {
+    const favs = (this._favs || []).filter((f) => (f.kind === "pinterest") === pinterest);
+    // Nel link diretto senza login non si importano pin
+    if (pinterest && this._hass !== window.ricetteHass) main.append(this._importBox());
+    if (pinterest && !favs.length) {
+      main.append(el("div", { class: "empty" }, el("ha-icon", { icon: "mdi:pinterest" }),
+        "Nessun pin salvato. Incolla qui sopra il link di un pin di ricette, oppure condividilo dall'app Pinterest con l'app Labirinto Ricette."));
+      return;
+    }
     if (!favs.length) {
       main.append(el("div", { class: "empty" }, el("ha-icon", { icon: "mdi:heart-outline" }),
         "Nessun preferito. Apri una ricetta e tocca il ♥ in alto per salvarla qui: testo e foto restano salvati anche se il sito la toglie."));
@@ -769,7 +811,10 @@ class LabirintoRicettePanel extends HTMLElement {
     const notes = r.favId ? this._notesBox(r) : null;
     if (notes) out.push(notes.link);
     const image = r.image || it.image;
-    if (image) out.push(el("img", { class: "hero", src: image, referrerPolicy: "no-referrer", alt: "" }));
+    if (r.video) {
+      // video del pin (salvato in Home Assistant): si guarda qui, anche se Pinterest lo toglie
+      out.push(el("video", { class: "hero video", src: r.video, poster: image || "", controls: true, playsInline: true, preload: "metadata" }));
+    } else if (image) out.push(el("img", { class: "hero", src: image, referrerPolicy: "no-referrer", alt: "" }));
     if (r.description) out.push(el("p", { class: "desc", textContent: r.description }));
 
     const meta = el("div", { class: "meta" });

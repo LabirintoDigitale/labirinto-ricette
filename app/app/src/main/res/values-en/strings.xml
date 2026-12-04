@@ -87,4 +87,10 @@
     <string name="update_failed">Update failed:</string>
     <string name="update_allow">Allow Labirinto Ricette to install apps, then come back and tap Update again.</string>
     <string name="update_invalid">the downloaded file is not a valid APK of this version.</string>
+    <string name="tab_recipes">Recipes</string>
+    <string name="tab_pinterest">Pinterest</string>
+    <string name="share_saving">Saving the shared link with photos and video…</string>
+    <string name="share_saved">Saved: %1$s</string>
+    <string name="share_offline">Saving a shared link needs a connection to Home Assistant.</string>
+    <string name="empty_pinterest">No pins saved. In Pinterest open a pin, tap Share and choose Labirinto Ricette.</string>
 </resources>

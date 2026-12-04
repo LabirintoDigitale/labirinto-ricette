@@ -38,6 +38,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { RicetteTheme { App(vm) } }
+        if (savedInstanceState == null) handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    /** "Condividi → Labirinto Ricette" da Pinterest o dal browser. */
+    private fun handleShare(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return
+        val text = listOfNotNull(
+            intent.getStringExtra(android.content.Intent.EXTRA_TEXT),
+            intent.getStringExtra(android.content.Intent.EXTRA_SUBJECT),
+        ).joinToString(" ")
+        if (text.contains("http")) vm.importShared(text)
     }
 
     override fun onStart() {

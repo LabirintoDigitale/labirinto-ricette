@@ -22,6 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .scraper import HEADERS
+from . import pinterest
 from .search import async_get_recipe
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ IMG_URL = f"/api/{DOMAIN}/img"
 MAX_IMAGES = 60
 MAX_NOTE = 10000
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_VIDEO_BYTES = 150 * 1024 * 1024
 EXTENSIONS = {
     "image/jpeg": ".jpg",
     "image/jpg": ".jpg",
@@ -37,8 +39,9 @@ EXTENSIONS = {
     "image/webp": ".webp",
     "image/gif": ".gif",
     "image/avif": ".avif",
+    "video/mp4": ".mp4",
 }
-NAME_RE = re.compile(r"^[0-9a-f]{24}\.(jpg|png|webp|gif|avif)$")
+NAME_RE = re.compile(r"^[0-9a-f]{24}\.(jpg|png|webp|gif|avif|mp4)$")
 
 
 def favorite_id(url: str) -> str:
@@ -73,6 +76,8 @@ class Favorites:
                 "image": f["recipe"].get("image", ""),
                 "saved_at": f["saved_at"],
                 "has_note": bool(f.get("note")),
+                # "pinterest": condivisa da Pinterest (tab a parte); "web": ricetta di un sito
+                "kind": f.get("kind", "web"),
                 # testo delle note: l'app Android le sincronizza da qui
                 "note": f.get("note", ""),
             }
@@ -84,20 +89,39 @@ class Favorites:
             raise HomeAssistantError("Preferito non trovato")
         return self.items[fid]
 
+    async def async_import(self, text: str) -> dict[str, Any]:
+        """Salva la ricetta di un link condiviso (pin di Pinterest o sito di ricette)."""
+        data = await pinterest.async_import(self.hass, text)
+        recipe = data["recipe"]
+        return await self.async_add(
+            data["url"], data["site"], recipe.get("title", ""), recipe.get("image", ""),
+            recipe=recipe, kind=data["kind"],
+        )
+
     async def async_add(
-        self, url: str, site: str = "", title: str = "", image: str = ""
+        self,
+        url: str,
+        site: str = "",
+        title: str = "",
+        image: str = "",
+        recipe: dict[str, Any] | None = None,
+        kind: str = "web",
     ) -> dict[str, Any]:
         fid = favorite_id(url)
         async with self._lock:
             if fid in self.items:
                 return self.items[fid]
-            recipe = copy.deepcopy(await async_get_recipe(self.hass, url))
+            if recipe is None:
+                recipe = await async_get_recipe(self.hass, url)
+            recipe = copy.deepcopy(recipe)
             if not recipe.get("image") and image:
                 recipe["image"] = image
 
             sources = [recipe["image"]] if recipe.get("image") else []
             for step in recipe.get("steps", []):
                 sources.extend(step.get("images", []))
+            if recipe.get("video"):
+                sources.append(recipe["video"])
             sources = list(dict.fromkeys(s for s in sources if s.startswith("http")))
             local: dict[str, str] = {}
             files: list[str] = []
@@ -112,6 +136,8 @@ class Favorites:
 
             if recipe.get("image") in local:
                 recipe["image"] = local[recipe["image"]]
+            if recipe.get("video") in local:
+                recipe["video"] = local[recipe["video"]]
             for step in recipe.get("steps", []):
                 if "images" in step:
                     step["images"] = [local.get(i, i) for i in step["images"]]
@@ -124,6 +150,7 @@ class Favorites:
                 "saved_at": dt_util.utcnow().isoformat(),
                 "files": files,
                 "recipe": recipe,
+                "kind": kind,
             }
             self.items[fid] = fav
             self._schedule_save()
@@ -152,17 +179,18 @@ class Favorites:
 
     async def _async_download(self, url: str) -> str:
         session = async_get_clientsession(self.hass)
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(180):
             async with session.get(url, headers=HEADERS) as resp:
                 resp.raise_for_status()
                 ctype = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                 if ctype not in EXTENSIONS:
                     raise ValueError(f"non è un'immagine ({ctype})")
+                limit = MAX_VIDEO_BYTES if ctype.startswith("video/") else MAX_IMAGE_BYTES
                 data = bytearray()
                 async for chunk in resp.content.iter_chunked(65536):
                     data.extend(chunk)
-                    if len(data) > MAX_IMAGE_BYTES:
-                        raise ValueError("immagine troppo grande")
+                    if len(data) > limit:
+                        raise ValueError("file troppo grande")
         name = hashlib.sha1(url.encode()).hexdigest()[:24] + EXTENSIONS[ctype]
         await self.hass.async_add_executor_job(_write, self.image_dir / name, bytes(data))
         return name

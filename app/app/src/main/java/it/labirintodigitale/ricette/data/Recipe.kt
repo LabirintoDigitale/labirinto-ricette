@@ -28,6 +28,8 @@ data class Recipe(
     val times: Map<String, Int>,
     val ingredients: List<String>,
     val steps: List<Step>,
+    /** Video (pin di Pinterest): file salvato in Home Assistant o indirizzo remoto. */
+    val video: String = "",
 ) {
     companion object {
         fun fromJson(o: JSONObject): Recipe {
@@ -44,6 +46,7 @@ data class Recipe(
                 steps = o.optJSONArray("steps")?.let { a ->
                     (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Step::fromJson) }
                 } ?: emptyList(),
+                video = o.optString("video"),
             )
         }
     }
@@ -82,7 +85,11 @@ data class Favorite(
     val raw: JSONObject,
     /** Personal notes written in Home Assistant or in the app. */
     val note: String = "",
+    /** "pinterest" for pins shared from Pinterest (own tab), "web" for recipes. */
+    val kind: String = "web",
 ) {
+    val isPinterest: Boolean get() = kind == "pinterest"
+
     /** Same favorite with new notes (also in [raw], which is what the local copy stores). */
     fun withNote(text: String): Favorite =
         copy(note = text, raw = JSONObject(raw.toString()).put("note", text))
@@ -98,6 +105,7 @@ data class Favorite(
             recipe = Recipe.fromJson(o.getJSONObject("recipe")),
             raw = o,
             note = o.optString("note"),
+            kind = o.optString("kind", "web"),
         )
     }
 }

@@ -49,6 +49,16 @@ sole mentre scrivi. In cima alla ricetta il link **Note aggiunte** porta diretta
 le ricette con note hanno l'icona 📝. Le note restano anche nel link diretto senza login, e nell'app Android
 (dalla versione 1.2), dove senza connessione si possono leggere.
 
+### Pinterest
+Il tab **Pinterest** raccoglie le ricette prese da Pinterest, separate dagli altri preferiti. Per salvarne una:
+- nell'**app Android**: in Pinterest apri il pin, tocca **Condividi** e scegli **Labirinto Ricette**;
+- nel **pannello**: incolla il link del pin (Condividi → Copia link, es. `https://pin.it/…`) nel tab Pinterest.
+
+Vengono salvati in Home Assistant foto, **video** (si guarda anche offline), titolo e descrizione; se il video ha i
+sottotitoli, il parlato diventa il procedimento ("Dal video"). Se il pin rimanda a un sito di ricette, ingredienti e
+passaggi vengono letti da lì. Condividendo dal browser la pagina di una ricetta di un sito qualsiasi, finisce nei
+preferiti normali.
+
 ### Link diretto (senza login)
 In **⚙ Siti** trovi il **link diretto al ricettario**: si apre senza entrare in Home Assistant (es. un tablet in
 cucina). Chi ha il link può solo cercare e leggere ricette. **Rigenera** crea un link nuovo e disattiva il vecchio.

@@ -310,6 +310,20 @@ class RecipeRepository(context: Context) {
         db.upsert(fav.withNote(note.trim()))
     }
 
+    /** Save the recipe of a shared link (Pinterest pin or recipe page) as a favorite. */
+    suspend fun importFavorite(text: String): Favorite = withContext(Dispatchers.IO) {
+        val (url, token, res) = withServer {
+            it.call("labirinto_ricette/favorites/import", JSONObject().put("text", text), timeoutMs = 240_000)
+        }
+        val id = (res as JSONObject).getString("id")
+        val full = client.session(url, token) { it.call("labirinto_ricette/favorites/get", JSONObject().put("fav_id", id)) }
+        val fav = Favorite.fromJson(full as JSONObject)
+        downloadImages(url, fav)
+        db.upsert(fav)
+        pruneImages()
+        fav
+    }
+
     suspend fun removeFavorite(id: String) = withContext(Dispatchers.IO) {
         withServer { it.call("labirinto_ricette/favorites/remove", JSONObject().put("fav_id", id)) }
         db.delete(id)

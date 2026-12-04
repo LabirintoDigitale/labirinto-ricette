@@ -49,6 +49,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_favorites_add)
     websocket_api.async_register_command(hass, ws_favorites_remove)
     websocket_api.async_register_command(hass, ws_favorites_note)
+    websocket_api.async_register_command(hass, ws_favorites_import)
     websocket_api.async_register_command(hass, ws_app_info)
     websocket_api.async_register_command(hass, ws_todo_lists)
     websocket_api.async_register_command(hass, ws_todo_add)
@@ -345,3 +346,26 @@ async def ws_app_info(
         connection.send_error(msg["id"], "unavailable", str(err) or type(err).__name__)
         return
     connection.send_result(msg["id"], info)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/favorites/import",
+        # testo condiviso o link: pin di Pinterest (pin.it/...) o pagina di una ricetta
+        vol.Required("text"): vol.All(str, vol.Length(min=1, max=4000)),
+    }
+)
+@websocket_api.async_response
+async def ws_favorites_import(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Salva nei preferiti la ricetta di un link condiviso (es. dall'app Pinterest)."""
+    try:
+        fav = await _favorites(hass).async_import(msg["text"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "import_failed", str(err))
+        return
+    except Exception as err:  # noqa: BLE001 - sito non raggiungibile ecc.
+        connection.send_error(msg["id"], "import_failed", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"], {"id": fav["id"], "kind": fav.get("kind", "web"), "title": fav["title"]})

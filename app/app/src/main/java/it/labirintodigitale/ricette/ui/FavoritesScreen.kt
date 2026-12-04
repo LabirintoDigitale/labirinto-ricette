@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -69,10 +70,14 @@ fun FavoritesScreen(
     val snackbar = remember { SnackbarHostState() }
     MessageEffect(state, vm, snackbar)
 
-    val shown = remember(state.favorites, query) {
+    // Due schede: ricette dei siti e pin condivisi da Pinterest
+    val inTab = remember(state.favorites, state.pinterestTab) {
+        state.favorites.filter { it.isPinterest == state.pinterestTab }
+    }
+    val shown = remember(inTab, query) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) state.favorites
-        else state.favorites.filter {
+        if (q.isEmpty()) inTab
+        else inTab.filter {
             it.title.lowercase().contains(q) || it.site.lowercase().contains(q) ||
                 it.recipe.ingredients.any { ing -> ing.lowercase().contains(q) }
         }
@@ -105,6 +110,24 @@ fun FavoritesScreen(
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             StatusBanner(state, onRetry = vm::refresh)
+            androidx.compose.material3.TabRow(selectedTabIndex = if (state.pinterestTab) 1 else 0) {
+                androidx.compose.material3.Tab(
+                    selected = !state.pinterestTab,
+                    onClick = { vm.setPinterestTab(false) },
+                    text = { Text(stringResource(R.string.tab_recipes) + " (" + state.favorites.count { !it.isPinterest } + ")") },
+                )
+                androidx.compose.material3.Tab(
+                    selected = state.pinterestTab,
+                    onClick = { vm.setPinterestTab(true) },
+                    text = { Text(stringResource(R.string.tab_pinterest) + " (" + state.favorites.count { it.isPinterest } + ")") },
+                )
+            }
+            if (state.importing) {
+                Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("  " + stringResource(R.string.share_saving), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -117,7 +140,7 @@ fun FavoritesScreen(
                 },
             )
             if (shown.isEmpty()) {
-                EmptyState(state, searching = query.isNotBlank())
+                EmptyState(state, searching = query.isNotBlank(), pinterest = state.pinterestTab)
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(170.dp),
@@ -134,7 +157,7 @@ fun FavoritesScreen(
 }
 
 @Composable
-private fun EmptyState(state: UiState, searching: Boolean) {
+private fun EmptyState(state: UiState, searching: Boolean, pinterest: Boolean = false) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -144,6 +167,7 @@ private fun EmptyState(state: UiState, searching: Boolean) {
             searching -> R.string.empty_search
             state.mode == Mode.OFFLINE && state.lastSync == null -> R.string.empty_never_synced
             state.mode == Mode.CONNECTING -> R.string.connecting
+            pinterest -> R.string.empty_pinterest
             else -> R.string.empty_favorites
         }
         Icon(Icons.Filled.Favorite, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outline)
